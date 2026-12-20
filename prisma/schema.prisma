@@ -1,0 +1,439 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Resume {
+  fileBytes     Bytes?
+  userId        String?
+  user          User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String           @id @default(uuid())
+  name          String
+  filePath      String
+  extractedText String
+  isDefault     Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  applications  CRMApplication[]
+  outreaches    Outreach[]
+
+  @@index([userId])
+}
+
+model CandidateProfile {
+  userId             String?  @unique
+  user               User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                 String   @id @default(uuid())
+  name               String?
+  education          String?
+  skills             String?
+  experience         String?
+  internships        String?
+  projects           String?
+  achievements       String?
+  targetRoles        String?
+  preferredLocations String?
+  otherInformation   String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Outreach {
+  userId                 String?
+  user                   User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                     String           @id @default(uuid())
+  originalPost           String
+  recruiterName          String?
+  recruiterDesignation   String?
+  recruiterEmail         String?
+  company                String?
+  jobTitle               String?
+  experienceRequirement  String?
+  location               String?
+  workMode               String?
+  joiningRequirement     String?
+  requiredSkills         String?
+  preferredSkills        String?
+  jobDescription         String?
+  applicationInstruction String?
+  resumeId               String?
+  matchScore             Int?
+  matchAnalysis          String?
+  emailSubject           String?
+  emailBody              String?
+  linkedinDm             String?
+  gmailDraftCreated      Boolean          @default(false)
+  gmailDraftId           String?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  crmApplication         CRMApplication?
+  resume                 Resume?          @relation(fields: [resumeId], references: [id])
+  requestKey             String?
+  scoringVersion         String?
+  decision               OutreachDecision @default(PENDING)
+  recipientType          RecipientType?
+  connectionDraft        String?
+  followUpDraft          String?
+
+  @@unique([userId, requestKey])
+  @@index([userId])
+  @@index([userId, decision, createdAt])
+}
+
+model GmailConnection {
+  userId          String?  @unique
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id              String   @id @default(uuid())
+  googleEmail     String
+  encryptedTokens String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model CRMCompany {
+  userId       String?
+  user         User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id           String           @id @default(uuid())
+  name         String
+  website      String?
+  industry     String?
+  location     String?
+  description  String?
+  notes        String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  applications CRMApplication[]
+  contacts     CRMContact[]
+
+  @@index([name])
+  @@index([userId])
+}
+
+model CRMContact {
+  userId       String?
+  user         User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id           String           @id @default(uuid())
+  name         String
+  designation  String?
+  email        String?
+  linkedinUrl  String?
+  phone        String?
+  notes        String?
+  companyId    String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  activities   CRMActivity[]
+  applications CRMApplication[]
+  company      CRMCompany?      @relation(fields: [companyId], references: [id])
+
+  @@index([name])
+  @@index([email])
+  @@index([userId])
+}
+
+model CRMApplication {
+  userId                String?
+  user                  User?                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                    String               @id @default(uuid())
+  jobTitle              String
+  jobUrl                String?
+  jobDescription        String?
+  location              String?
+  workMode              String?
+  experienceRequirement String?
+  requiredSkills        String?
+  preferredSkills       String?
+  status                CRMApplicationStatus @default(NEW)
+  matchScore            Int?
+  priority              Int                  @default(0)
+  companyId             String?
+  contactId             String?
+  outreachId            String?              @unique
+  resumeId              String?
+  appliedAt             DateTime?
+  repliedAt             DateTime?
+  interviewAt           DateTime?
+  offerAt               DateTime?
+  closedAt              DateTime?
+  notes                 String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  activities            CRMActivity[]
+  company               CRMCompany?          @relation(fields: [companyId], references: [id])
+  contact               CRMContact?          @relation(fields: [contactId], references: [id])
+  outreach              Outreach?            @relation(fields: [outreachId], references: [id])
+  resume                Resume?              @relation(fields: [resumeId], references: [id])
+  followUps             CRMFollowUp[]
+  source                ApplicationSource?
+  outreachSentAt        DateTime?
+  outreachChannel       OutreachChannel?
+  recipientType         RecipientType?
+  interviewScheduledAt  DateTime?
+  resumeVersionId       String?
+  resumeVersionName     String?
+
+  @@index([status])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([createdAt])
+  @@index([appliedAt])
+  @@index([priority, updatedAt, id])
+  @@index([status, priority, updatedAt, id])
+  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([userId, interviewScheduledAt])
+}
+
+model CRMActivity {
+  userId        String?
+  user          User?           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String          @id @default(uuid())
+  type          CRMActivityType
+  title         String
+  description   String?
+  activityDate  DateTime        @default(now())
+  applicationId String?
+  contactId     String?
+  createdAt     DateTime        @default(now())
+  application   CRMApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  contact       CRMContact?     @relation(fields: [contactId], references: [id])
+
+  @@index([applicationId])
+  @@index([contactId])
+  @@index([activityDate])
+  @@index([userId])
+}
+
+model CRMFollowUp {
+  userId        String?
+  user          User?             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String            @id @default(uuid())
+  title         String
+  description   String?
+  dueDate       DateTime
+  status        CRMFollowUpStatus @default(PENDING)
+  completedAt   DateTime?
+  applicationId String
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  application   CRMApplication    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([dueDate])
+  @@index([status])
+  @@index([applicationId])
+  @@index([status, dueDate])
+  @@index([userId])
+}
+
+enum CRMApplicationStatus {
+  NEW
+  SHORTLISTED
+  CONTACTED
+  APPLIED
+  REPLIED
+  INTERVIEW
+  OFFER
+  REJECTED
+  WITHDRAWN
+  NO_RESPONSE
+}
+
+enum CRMActivityType {
+  NOTE
+  EMAIL
+  LINKEDIN
+  APPLICATION
+  FOLLOW_UP
+  REPLY
+  INTERVIEW
+  OFFER
+  REJECTION
+  STATUS_CHANGE
+}
+
+enum CRMFollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  emailVerifiedAt  DateTime?
+  id               String             @id @default(uuid())
+  email            String             @unique
+  passwordHash     String
+  createdAt        DateTime           @default(now())
+  sessions         Session[]
+  resets           PasswordReset[]
+  resumes          Resume[]
+  profiles         CandidateProfile[]
+  outreaches       Outreach[]
+  gmailConnections GmailConnection[]
+  companies        CRMCompany[]
+  contacts         CRMContact[]
+  applications     CRMApplication[]
+  activities       CRMActivity[]
+  followUps        CRMFollowUp[]
+  usage            AiUsage[]
+  draftJobs        GmailDraftJob[]
+  productEvents    ProductEvent[]
+  feedback         ProductFeedback[]
+  actionDecisions  ActionDecision[]
+}
+
+model Session {
+  tokenHash   String       @id
+  userId      String
+  expiresAt   DateTime
+  createdAt   DateTime     @default(now())
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oauthStates OAuthState[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model ApiThrottle {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model OAuthState {
+  tokenHash   String   @id
+  sessionHash String
+  verifier    String
+  expiresAt   DateTime
+  session     Session  @relation(fields: [sessionHash], references: [tokenHash], onDelete: Cascade)
+
+  @@index([sessionHash])
+}
+
+model AiUsage {
+  id             String    @id @default(uuid())
+  userId         String
+  requestKey     String
+  kind           String
+  reservedTokens Int
+  actualTokens   Int?
+  status         String    @default("pending")
+  result         Json?
+  createdAt      DateTime  @default(now())
+  finishedAt     DateTime?
+  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, requestKey, status])
+}
+
+model GmailDraftJob {
+  id         String   @id @default(uuid())
+  userId     String
+  requestKey String
+  messageId  String
+  draftId    String?
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, requestKey])
+}
+
+enum OutreachDecision {
+  PENDING
+  APPLY
+  CONSIDER
+  SKIP
+}
+
+enum RecipientType {
+  RECRUITER
+  FOUNDER
+  HIRING_MANAGER
+  EMPLOYEE_REFERRAL
+}
+
+enum OutreachChannel {
+  EMAIL
+  LINKEDIN_CONNECTION
+  LINKEDIN_DM
+  OTHER
+}
+
+enum ApplicationSource {
+  LINKEDIN
+  COMPANY_SITE
+  JOB_BOARD
+  REFERRAL
+  DIRECT
+  OTHER
+}
+
+enum FeedbackCategory {
+  FEATURE
+  USABILITY
+  EXTRACTION_OR_MATCH
+  GENERAL
+}
+
+enum ProductEventName {
+  REGISTERED
+  FIRST_RESUME_UPLOADED
+  FIRST_ANALYSIS_STARTED
+  FIRST_ANALYSIS_COMPLETED
+  RECOMMENDATION_USED
+  OUTREACH_GENERATED
+  APPLICATION_TRACKED
+  FOLLOW_UP_COMPLETED
+  WORKSPACE_ACTIVE
+  FEEDBACK_SUBMITTED
+}
+
+model ProductEvent {
+  userId    String
+  event     ProductEventName
+  bucket    String
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, event, bucket])
+  @@index([event, createdAt])
+}
+
+model ProductFeedback {
+  id        String           @id @default(uuid())
+  userId    String
+  category  FeedbackCategory
+  message   String
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model ActionDecision {
+  userId    String
+  actionKey String
+  completed Boolean
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, actionKey])
+}
