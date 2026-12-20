@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,15 @@ export function AccountForm({ mode, token }: { mode: Mode; token?: string }) {
   const [status, setStatus] = useState("");
   const [localLink, setLocalLink] = useState("");
   const [busy, setBusy] = useState(false);
+  const resetToken = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (mode !== "reset") return;
+    const fragment = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (fragment && /^[\w-]{43}$/.test(fragment)) {
+      resetToken.current = fragment;
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+    }
+  }, [mode]);
   const needsEmail = mode === "login" || mode === "register" || mode === "recover";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -29,7 +38,7 @@ export function AccountForm({ mode, token }: { mode: Mode; token?: string }) {
     try {
       const response = await fetch(`/api/account/${mode}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, token }),
+        body: JSON.stringify({ ...data, token: mode === "reset" ? resetToken.current ?? token : undefined }),
       });
       const result = await response.json();
       if (!response.ok) setStatus(result.error ?? "Request failed.");

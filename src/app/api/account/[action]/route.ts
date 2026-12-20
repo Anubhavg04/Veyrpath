@@ -247,7 +247,9 @@ async function makeReset(
     });
   });
   const url = new URL("/auth/reset", origin);
-  url.searchParams.set("token", token);
+  // Keep production bearer links out of HTTP access logs.
+  if (process.env.NODE_ENV === "production") url.hash = "token=" + token;
+  else url.searchParams.set("token", token);
   return url.toString();
 }
 

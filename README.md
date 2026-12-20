@@ -28,6 +28,8 @@ npm run typecheck
 npm run lint
 node scripts/quality.mjs
 node scripts/test-analytics.mjs
+node scripts/test-release.mjs
+node scripts/test-delivery.mjs
 npm test
 npm run build
 ```
@@ -36,4 +38,4 @@ npm test creates an isolated local PostgreSQL cluster and loopback provider doub
 
 ## Beta deployment
 
-Use [the release checklist](docs/release.md) before connecting a deployment provider. Keep production deployment disabled until backups, release gates, credential rotation, delivery and protected testing have been reviewed. The [environment template](.env.example) contains local defaults only.
+Use [the release checklist](docs/release.md) before connecting a deployment provider. Keep production deployment disabled until backups, release gates, credential rotation, delivery and protected testing have been reviewed. Use [.env.example](.env.example) only for local development. Use the [production template](docs/vercel-production.env.example) for the Production scope in Vercel. Keep the migration URL off the hosting platform.
