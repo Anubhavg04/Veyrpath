@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdf-parse"],
   outputFileTracingIncludes: {
     "/api/resumes": [
+      // Node resolves the external package from its manifest before spawning the parser.
+      "./node_modules/pdf-parse/package.json",
       "./node_modules/pdf-parse/dist/**/*",
       "./node_modules/@napi-rs/canvas*/**/*",
     ],

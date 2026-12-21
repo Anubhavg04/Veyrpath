@@ -123,11 +123,12 @@ type Resume = {
   createdAt: string;
 };
 
-const pdfMB=process.env.NEXT_PUBLIC_VERCEL_ENV?4:5;
+const pdfMB = process.env.NEXT_PUBLIC_VERCEL_ENV ? 4 : 5;
 export default function ResumesPage() {
   const [failed, fail] = useState(false);
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [loading, setLoading] = useState(true);
+  const [uploadError, setUploadError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -175,11 +176,21 @@ export default function ResumesPage() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !file) {
-      toast.error("Please provide a name and select a file");
+    if (uploading) return;
+    if (!name.trim() || !file) {
+      setUploadError("Enter a resume name and select a PDF.");
       return;
     }
 
+    if (
+      file.type !== "application/pdf" ||
+      !file.size ||
+      file.size > pdfMB * 1024 * 1024
+    ) {
+      setUploadError("Choose a non-empty PDF up to " + pdfMB + " MB.");
+      return;
+    }
+    setUploadError("");
     setUploading(true);
     const formData = new FormData();
     formData.append("name", name);
@@ -190,20 +201,31 @@ export default function ResumesPage() {
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
-      if (data.success) {
+      if (res.ok && data?.success) {
         toast.success("PDF uploaded and text extracted");
         setName("");
         setFile(null);
         const upload = document.querySelector<HTMLInputElement>("#file");
         if (upload) upload.value = "";
-        fetchResumes();
+        await fetchResumes();
       } else {
-        toast.error(data.error || "Upload failed");
+        setUploadError(
+          res.status === 413
+            ? "Choose a PDF up to " + pdfMB + " MB."
+            : res.status === 401
+              ? "Sign in again to upload your resume."
+              : res.status === 429
+                ? "Upload limit reached. Wait one minute before trying again."
+                : data?.error ||
+                  "Upload failed. Refresh your resume list before retrying.",
+        );
       }
     } catch {
-      toast.error("An error occurred during upload");
+      setUploadError(
+        "Connection interrupted. Check your resume list before retrying.",
+      );
     } finally {
       setUploading(false);
     }
@@ -236,13 +258,14 @@ export default function ResumesPage() {
               files[0].type !== "application/pdf" ||
               files[0].size > pdfMB * 1024 * 1024
             ) {
-              toast.error("Choose one PDF up to "+pdfMB+" MB.");
+              toast.error("Choose one PDF up to " + pdfMB + " MB.");
               return;
             }
             const input =
               e.currentTarget.querySelector<HTMLInputElement>("#file");
             if (input) {
               input.files = files;
+              setUploadError("");
               setFile(files[0]);
               if (!name)
                 setName(files[0].name.replace(/\.pdf$/i, "").slice(0, 150));
@@ -256,7 +279,7 @@ export default function ResumesPage() {
               extracted text before matching.
             </CardDescription>
           </CardHeader>
-          <form onSubmit={handleUpload}>
+          <form onSubmit={handleUpload} aria-busy={uploading}>
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Resume name</Label>
@@ -266,7 +289,10 @@ export default function ResumesPage() {
                   disabled={uploading}
                   placeholder="e.g. Full Stack Resume"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setUploadError("");
+                    setName(e.target.value);
+                  }}
                   required
                 />
               </div>
@@ -277,16 +303,27 @@ export default function ResumesPage() {
                   disabled={uploading}
                   type="file"
                   accept="application/pdf"
-                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    setUploadError("");
+                    setFile(e.target.files?.[0] || null);
+                  }}
                   required
                 />
               </div>
+              {uploadError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {uploadError}
+                </p>
+              )}
+              <span className="sr-only" role="status">
+                {uploading ? "Uploading PDF and extracting text…" : ""}
+              </span>
             </CardContent>
             <CardFooter>
               <Button type="submit" disabled={uploading} className="w-full">
                 {uploading ? (
                   <>
-                    <BusyMark /> Uploading & Parsing...
+                    <BusyMark /> Uploading PDF and extracting text…
                   </>
                 ) : (
                   "Upload resume"

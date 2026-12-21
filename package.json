@@ -9,7 +9,7 @@
   "packageManager": "npm@11.6.1",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
-    "build": "node scripts/check-release.mjs && prisma generate && next build",
+    "build": "node scripts/check-release.mjs && prisma generate && next build && node scripts/test-resume-trace.mjs",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint src",
