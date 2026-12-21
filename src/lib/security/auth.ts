@@ -9,7 +9,10 @@ export const sessionCookie = "jobpilot_session";
 const lifetime = 60 * 60 * 24 * 7;
 const scryptOptions = { N: 32768, r: 8, p: 2, maxmem: 64 * 1024 * 1024 };
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
-export const passwordSchema = z.string().min(12).max(128);
+export const existingPassword = z
+  .string()
+  .min(1)
+  .refine((v) => Array.from(v).length <= 128);
 
 export function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -129,16 +132,22 @@ export async function issueSession(
       await tx.session.deleteMany({ where: { tokenHash: digest(previous) } });
     }
     await tx.session.create({
-      data: {
-        userId,
-        tokenHash: digest(token),
-        expiresAt: new Date(Date.now() + lifetime * 1000),
-      },
+      data: sessionData(userId, token),
     });
     return true;
   });
   if (!created)
     return privateJson({ error: "Invalid email or password." }, 401);
+  return sessionResponse(token);
+}
+export function sessionData(userId: string, token: string) {
+  return {
+    userId,
+    tokenHash: digest(token),
+    expiresAt: new Date(Date.now() + lifetime * 1000),
+  };
+}
+export function sessionResponse(token: string) {
   const response = privateJson({ success: true });
   response.cookies.set(sessionCookie, token, {
     ...cookieOptions(),

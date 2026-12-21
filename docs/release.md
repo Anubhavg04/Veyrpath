@@ -20,11 +20,11 @@ The initial Veyrpath production project already exists. Do not rerun bootstrap. 
 
 ## 3. Account email
 
-Use the verified Resend domain for this production release. The build check rejects webhook settings in Production. Keep JOBPILOT_LOCAL_RESET=0 and JOBPILOT_DISABLE_EXTERNAL_INTEGRATIONS=0 for production email. The independent AI and Gmail switches stay off.
+Set VEYRPATH_OTP_SECRET as a sensitive server variable with 32 random bytes encoded as 64 hexadecimal characters. Use the verified Resend domain for this production release. The build check rejects webhook settings in Production. Keep JOBPILOT_LOCAL_RESET=0 and JOBPILOT_DISABLE_EXTERNAL_INTEGRATIONS=0 for production email. The independent AI and Gmail switches stay off.
 
 - Resend dashboard → Domains → Add domain. Use a dedicated transactional subdomain, publish the supplied SPF and DKIM records, verify the domain and review DMARC. Disable click and open tracking for security links. In API Keys create a sending-only key scoped to that domain. Set RESEND_API_KEY and VEYRPATH_EMAIL_FROM to the key and verified sender respectively. Leave JOBPILOT_RESET_WEBHOOK and JOBPILOT_RESET_WEBHOOK_SECRET empty. See [Send Email](https://resend.com/docs/api-reference/emails/send-email).
-- For independent nonproduction installations only, set JOBPILOT_RESET_WEBHOOK to your HTTPS delivery endpoint and JOBPILOT_RESET_WEBHOOK_SECRET to a strong bearer secret. The webhook takes precedence. Authenticate it, validate the canonical reset URL and accept only email, resetUrl and purpose (verify or reset). No redirects or body logging. Never expose the bearer secret in a browser.
-- On private staging check one new signup, duplicate signup, verification, session issuance and logout, recovery, reuse rejection, expiration after 30 minutes, password change and invalidation of prior sessions. Inspect delivery, bounces and spam placement. Delivery after response is best effort with a five-second timeout. Monitor warnings and provide resend via recovery. No durable delivery queue is present.
+- For independent nonproduction installations only, set JOBPILOT_RESET_WEBHOOK to your HTTPS delivery endpoint and JOBPILOT_RESET_WEBHOOK_SECRET to a strong bearer secret. The webhook takes precedence. Authenticate it, validate the canonical reset URL and accept only email, code, resetUrl and purpose (verify or reset). No redirects or body logging. Never expose the bearer secret in a browser.
+- On private staging check one new signup, duplicate signup, verification, session issuance and logout, recovery, reuse rejection, expiration after 10 minutes, password change and invalidation of prior sessions. Inspect delivery, bounces and spam placement. Delivery after response is best effort with a five-second timeout. Monitor warnings and use the matching verification or recovery resend flow described in [authentication](authentication.md). No durable delivery queue is present.
 
 ## 4. Vercel
 

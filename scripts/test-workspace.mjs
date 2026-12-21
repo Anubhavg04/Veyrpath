@@ -46,7 +46,13 @@ let failAfterGmailWrite = true;
 let savedMessageId;
 const waitingExtract = [];
 let holdExtract = false;
+const fixtureHash=createHash("sha1").update("Compromised!83").digest("hex").toUpperCase()
 const provider = createServer(async (req, res) => {
+ if(/^\/range\/[A-F0-9]{5}$/.test(req.url)){
+ assert.equal(req.headers["add-padding"],"true")
+ res.end([fixtureHash.slice(5)+":3",...Array.from({length:801},(_,i)=>i.toString(16).padStart(35,"0")+":0")].join("\r\n"))
+ return
+ }
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const raw = Buffer.concat(chunks).toString();
@@ -124,7 +130,7 @@ function session() {
   return {
     cookie: () => cookie,
     request: async (path, method = "GET", data, status = 200, overrides = {}) => {
-      const multipart = data instanceof FormData;
+      const since=performance.now();const multipart = data instanceof FormData;
       const headers = { ...(cookie ? { Cookie: cookie } : {}), Origin: origin, ...overrides };
       if (data && !multipart) headers["Content-Type"] = "application/json";
       const response = await fetch(origin + path, {
@@ -134,11 +140,11 @@ function session() {
       const setCookie = response.headers.get("set-cookie");
       if (setCookie) {
         assert.match(setCookie, /HttpOnly/i);
-        assert.match(setCookie, /SameSite=lax/i);
+        assert.match(setCookie, /SameSite=(lax|strict)/i);
         cookie = setCookie.split(";")[0];
       }
       const body = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
-      assert.equal(response.status, status, `${method} ${path}: ${body?.error ?? ""}`);
+      if(path.startsWith("/api/account/"))console.log("timing",path,response.status,Math.round(performance.now()-since),response.headers.get("server-timing"));assert.ok([status].flat().includes(response.status), `${method} ${path}: ${body?.error ?? ""}`);
       if (path.startsWith("/api/") && path !== "/api/health") assert.match(response.headers.get("cache-control") ?? "", /no-store/i);
       return { body, response };
     },
@@ -173,8 +179,8 @@ try {
   const fixtureOrigin = `http://127.0.0.1:${provider.address().port}`;
   app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { ...process.env, VEYRPATH_AUTOMATED_TEST:"1", NEXT_TELEMETRY_DISABLED: "1", JOBPILOT_ORIGIN: origin,
-      JOBPILOT_DISABLE_EXTERNAL_INTEGRATIONS: "1", JOBPILOT_LOCAL_RESET: "1",
-      JOBPILOT_AI_FIXTURE_ORIGIN: fixtureOrigin, JOBPILOT_GMAIL_FIXTURE_ORIGIN: fixtureOrigin,
+      JOBPILOT_DISABLE_EXTERNAL_INTEGRATIONS: "1", JOBPILOT_LOCAL_RESET: "1", VEYRPATH_OTP_SECRET:randomBytes(32).toString("hex"),
+      JOBPILOT_PASSWORD_FIXTURE_ORIGIN:fixtureOrigin, JOBPILOT_AI_FIXTURE_ORIGIN: fixtureOrigin, JOBPILOT_GMAIL_FIXTURE_ORIGIN: fixtureOrigin,
       JOBPILOT_FEEDBACK_REVIEWER_ID: reviewerId, JOBPILOT_AI_PER_MINUTE: "20", JOBPILOT_AI_CONCURRENCY: "2", JOBPILOT_AI_DAILY_REQUESTS: "10",
       JOBPILOT_GMAIL_ENCRYPTION_KEY: randomBytes(32).toString("base64") },
     stdio: "inherit",
@@ -197,14 +203,90 @@ try {
   for (const path of ["/api/today", "/api/analytics", "/api/feedback", "/api/usage", "/api/history/export"]) await guest.request(path,"GET",undefined,401);
   await guest.request("/api/resumes", "GET", undefined, 401);
   await guest.request("/api/crm", "GET", undefined, 401);
-  const password = "fixture-password-for-tests";
+  const expireCooldown=email=>admin.apiThrottle.updateMany({where:{key:createHash("sha256").update("send:"+email).digest("hex")},data:{expiresAt:new Date(0)}})
+  let browserFailed=false
+  if(!neon&&process.env.VP_AUTH_QA==="1"){try{await (await import("./test-auth-browser.mjs")).run(origin,expireCooldown)}catch(e){console.error(e.name,"Browser verification failed",e.stack?.split("\n").filter(line=>line.includes("test-auth-browser.mjs")).map(line=>line.match(/mjs:\d+/)?.[0]));browserFailed=true}}
+  const password = "Fixture-password-for-tests9";
   const creds = email => ({ email, password });
-  for (const [client, email] of [[a, "first@example.test"], [b, "second@example.test"]]) {
-    const registration = await client.request("/api/account/register", "POST", creds(email), 202);
-    await client.request("/api/account/login", "POST", creds(email), 401);
-    const token = new URL(registration.body.developmentLink).searchParams.get("token");
-    await client.request("/api/account/reset", "POST", { token, password });
-  }
+  await guest.request("/api/account/register","POST",creds("first@example.test"),400)
+ await guest.request("/api/account/register","POST",{email:"first@example.test"},403,{Origin:"https://invalid.example"})
+ for (const [client, email] of [[a,"first@example.test"],[b,"second@example.test"]]){
+ const send=async()=> (await client.request("/api/account/register","POST",{email},202)).body.developmentCode
+ const code=await send()
+ assert.ok(/^\d{6}$/.test(code))
+ assert.ok(!await send())
+ await client.request("/api/account/login","POST",creds(email),401)
+ const challenge={purpose:"verify",code,email}
+ await client.request("/api/account/verify","POST",{purpose:"recover",code,email},400)
+ const results=await Promise.all([client,session()].map(async browser=>{
+ const r=await browser.request("/api/account/verify","POST",challenge,[200,400])
+ return {browser,...r}
+ }))
+ assert.equal(results.filter(r=>r.response.ok).length,1)
+ const winner=results.find(r=>r.response.ok)
+ const {intent}=winner.body
+ assert.equal(winner.body.email,email)
+ await guest.request("/api/account/activate","POST",{password,intent},410)
+ await winner.browser.request("/api/account/reset","POST",{password,intent},410)
+ if(client===a){
+ for(const bad of ["Abc!123","A1!"+"z".repeat(126),"lower!123","UPPER!123","Missing!","Missing3","Password1!","Compromised!83"]){
+ await winner.browser.request("/api/account/activate","POST",{password:bad,intent},400)
+ }
+ }
+ const activation={password,intent}
+ const proof=winner.browser.cookie()
+ const saved=await winner.browser.request("/api/account/activate","POST",activation)
+ assert.match(saved.response.headers.get("set-cookie"),/jobpilot_session=/)
+ await winner.browser.request("/api/account/session")
+ await guest.request("/api/account/activate","POST",activation,410,{Cookie:proof})
+ await guest.request("/api/account/verify","POST",challenge,400)
+ }
+ const pending="pending@example.test"
+ const signup=async email=>(await guest.request("/api/account/register","POST",{email},202)).body.developmentCode
+ const stale=await signup(pending)
+ const release=expireCooldown
+ await release(pending)
+ await admin.passwordReset.updateMany({where:{user:{email:pending}},data:{expiresAt:new Date(0)}})
+ const fresh=await signup(pending)
+ assert.ok(fresh&&fresh!==stale)
+ await guest.request("/api/account/verify","POST",{purpose:"verify",code:stale,email:pending},400)
+ assert.ok(!(await guest.request("/api/account/recover","POST",{email:pending},202)).body.developmentCode)
+ await release("first@example.test")
+ assert.ok(!await signup("first@example.test"))
+ const locked="locked@example.test"
+ const original=await signup(locked)
+ await release(locked)
+ const next=await signup(locked)
+ assert.ok(original!==next&&next.length===6)
+ const verify=(email,code,status=400)=>guest.request("/api/account/verify","POST",{purpose:"verify",email,code},status)
+ await verify(locked,original)
+ const challengeRow=()=>admin.passwordReset.findFirst({where:{user:{email:locked}}})
+ const savedCode=await challengeRow()
+ assert.ok(savedCode.tokenHash.startsWith("otp3:verify:")&&savedCode.tokenHash.split(":")[3]==="1")
+ assert.ok(savedCode.expiresAt-Date.now()>500000&&savedCode.expiresAt-Date.now()<=600000)
+ await Promise.all(Array.from({length:4},()=>verify(locked,original)))
+ assert.ok(!(await challengeRow()))
+ await verify(locked,next)
+ await verify("no-account@example.test",next)
+ await release(locked)
+ const expired=await signup(locked)
+ await admin.passwordReset.updateMany({where:{user:{email:locked}},data:{expiresAt:new Date(0)}})
+ await verify(locked,expired)
+ const ipKey=createHash("sha256").update("otp:send-ip:local").digest("hex")
+ await admin.apiThrottle.update({where:{key:ipKey},data:{count:20}})
+ await guest.request("/api/account/register","POST",{email:"blocked@example.test"},429,{"x-forwarded-for":"192.0.2.1"})
+ await admin.apiThrottle.update({where:{key:ipKey},data:{expiresAt:new Date(0)}})
+ const edge=session()
+ const {intent:edgeIntent}=(await edge.request("/api/account/verify","POST",{purpose:"verify",code:fresh,email:pending})).body
+ await edge.request("/api/account/activate","POST",{intent:edgeIntent,password:"A!x5y6z7"})
+ await edge.request("/api/account/change-password","POST",{current:"A!x5y6z7",password:"A!1"+"z".repeat(125)})
+ const legacy="legacy-compatible"
+ const salt=randomBytes(16)
+ const {scryptSync}=await import("node:crypto")
+ const previous="scrypt.v1."+salt.toString("hex")+"."+scryptSync(legacy,salt,64,{N:32768,r:8,p:2,maxmem:67108864}).toString("hex")
+ await admin.user.update({where:{email:pending},data:{passwordHash:previous}})
+ await edge.request("/api/account/login","POST",{email:pending,password:legacy})
+
   await a.request("/api/account/login", "POST", { email: "first@example.test", password: "wrong" }, 401);
   await a.request("/api/account/login", "POST", creds("first@example.test"));
   await b.request("/api/account/login", "POST", creds("second@example.test"));
@@ -418,13 +500,14 @@ try {
   await a.request("/api/extract", "POST", postVariant("Tenth budget reservation"));
   await a.request("/api/extract", "POST", postVariant("Daily budget exceeded"), 429);
   assert.equal((await a.request("/api/usage")).body.used.requests,10);
-  const renewal = (await a.request("/api/account/recover", "POST", { email: "first@example.test" })).body;
-  const token = new URL(renewal.developmentLink).searchParams.get("token");
-  await guest.request("/api/account/reset", "POST", { token, password: "new-fixture-password" });
-  await guest.request("/api/account/reset", "POST", { token, password: "new-fixture-password" }, 400);
-  await a.request("/api/profile", "GET", undefined, 401);
-  await a.request("/api/account/login", "POST", { email: "first@example.test", password: "new-fixture-password" });
-  await a.request("/api/account/change-password", "POST", { current: "new-fixture-password", password: "third-fixture-password" });
+  await release("first@example.test");
+  const renewal = (await a.request("/api/account/recover", "POST", { email: "first@example.test" },202)).body;
+  const {intent}=(await guest.request("/api/account/verify","POST",{purpose:"recover",code:renewal.developmentCode,email:"first@example.test"})).body
+ await guest.request("/api/account/reset","POST",{intent,password:"New-fixture-password9"})
+ await guest.request("/api/account/reset","POST",{intent,password:"New-fixture-password9"},410)
+ await a.request("/api/profile", "GET", undefined, 401);
+  await a.request("/api/account/login", "POST", { email: "first@example.test", password: "New-fixture-password9" });
+  await a.request("/api/account/change-password", "POST", { current: "New-fixture-password9", password: "Third-fixture-password9" });
   await a.request("/api/profile", "GET", undefined, 401);
   const expiredHash = createHash("sha256").update(b.cookie().split("=")[1]).digest("hex");
   await admin.session.update({ where: { tokenHash: expiredHash }, data: { expiresAt: new Date(0) } });
@@ -438,6 +521,7 @@ try {
   assert.equal(await admin.user.count({ where: { id: reviewerId } }), 0);
   assert.equal(await admin.productFeedback.count({ where: { userId: reviewerId } }), 0);
   assert.equal((await admin.candidateProfile.findFirstOrThrow({ where: { userId: null } })).name, "Archived fixture");
+  assert.equal(browserFailed,false)
   console.log("Synthetic workspace, auth, ownership, PDF, AI, Gmail, CRM, and password recovery passed.");
 } finally {
   if (app?.pid && app.exitCode === null) {

@@ -79,6 +79,12 @@ export function releaseErrors(env, expected = productionTarget) {
   } catch {
     errors.push("DATABASE_URL");
   }
+  if (
+    !/^[a-f0-9]{64}$/i.test(env.VEYRPATH_OTP_SECRET ?? "") ||
+    new Set((env.VEYRPATH_OTP_SECRET ?? "").toLowerCase()).size < 8
+  )
+    errors.push("VEYRPATH_OTP_SECRET");
+  forbid("JOBPILOT_PASSWORD_FIXTURE_ORIGIN");
   if (!production) {
     requireValue("VEYRPATH_ANALYTICS", "0");
     if (

@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   logging: {
     incomingRequests: {
-      ignore: [/\/api\/auth\/callback\/google/, /\/auth\/reset/],
+      ignore: [/\/api\/auth\/callback\/google/, /\/auth\/(verify|reset)/],
     },
   },
   async headers() {

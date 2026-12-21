@@ -13,7 +13,7 @@
 | --- | --- |
 | landing_viewed | Public landing page mount with an anonymous visit |
 | signup_started | Registration page opened anonymously |
-| signup_completed | New user inserted, never the generic 202 for an existing address |
+| signup_completed | First activation committed, never an email request |
 | email_verified | First successful password setup that changes verification state |
 | login_completed | New session issued after verification |
 | profile_completed | Saved profile contains a name, skills or experience, as on Home |
@@ -32,13 +32,13 @@
 | quota_reached | Extract or generate rejected with 429 |
 | feedback_submitted | Feedback saved, without message or category |
 
-The existing ProductEvent rows keep their once/daily semantics. The shared product recorder feeds usage signals, with separate transaction-confirmed events for other actions. The existing REGISTERED milestone corresponds to first verification. Only actual new inserts count as signup. A successful workspace response publishes buffered events after commit. The delivery queue is best effort and does not block requests. It is unsuitable for billing. Retries of ordinary repeatable operations can count multiple uses.
+The existing ProductEvent rows keep their once/daily semantics. The shared product recorder feeds usage signals, with separate transaction-confirmed events for other actions. The existing REGISTERED milestone corresponds to first verification. Only completed activations count as signup. A successful workspace response publishes buffered events after commit. The delivery queue is best effort and does not block requests. It is unsuitable for billing. Retries of ordinary repeatable operations can count multiple uses.
 
 PostHog receives opaque HMAC account IDs and a short-lived signed HttpOnly visitor cookie ID linked via $identify on signup or login. The cookie is cleared at transition, logout and session clearing. No raw user or session IDs are sent. Visitor milestones, profile, onboarding and account conversions have deterministic event UUIDs for deduplication. Use unique users as the reporting guardrail. Test account switching, refresh and duplicate registration. Cross-device signup and blocked cookies can leave journeys unlinked.
 
 ## Saved insights
 
-- Acquisition funnel over seven days, landing_viewed → signup_started → signup_completed → email_verified → login_completed. Compare anonymous traffic with Vercel aggregated page views. No UTM strings are collected.
+- Acquisition funnel over seven days, landing_viewed → signup_started → signup_completed → email_verified → onboarding_completed (automatic session on activation). Measure login_completed separately for returning accounts. Compare anonymous traffic with Vercel aggregated page views. No UTM strings are collected.
 - Activation over 14 days, email_verified → profile_completed → resume_uploaded → match_analysis_completed → onboarding_completed. Also track a manual activation path from login_completed to application_tracked. AI-dependent steps are unavailable while AI is paused.
 - Retention cohort starting with email_verified and returning weekly for any of application_tracked, application_status_changed, followup_completed or opportunity_started.
 - Adoption trend by unique users covering resume comparison, outreach, draft creation, application tracking and feedback. Gmail remains disabled during initial beta.

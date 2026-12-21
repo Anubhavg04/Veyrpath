@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
@@ -6,6 +7,7 @@ import { releaseErrors, targetId } from "./check-release.mjs";
 const config = {
   ...parseEnv(readFileSync("docs/vercel-production.env.example", "utf8")),
   VERCEL_ENV: "production",
+  VEYRPATH_OTP_SECRET: randomBytes(32).toString("hex"),
   DATABASE_URL:
     "postgresql://jobpilot_app:fixture@ep-example-pooler.test.neon.tech/neondb?sslmode=require&channel_binding=require",
   RESEND_API_KEY: "re_" + "x".repeat(20),
@@ -15,6 +17,7 @@ const check = (changes) => releaseErrors({ ...config, ...changes }, id);
 assert.deepEqual(check({}), []);
 assert.deepEqual(releaseErrors({}), []);
 for (const [key, value] of Object.entries({
+  VEYRPATH_OTP_SECRET: "",
   DIRECT_URL: config.DATABASE_URL,
   JOBPILOT_LOCAL_RESET: "1",
   VEYRPATH_AI_ENABLED: "1",

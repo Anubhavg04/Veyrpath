@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  existingPassword,
   clearSession,
   consumeLimit,
   privateJson,
@@ -15,7 +16,7 @@ import { database } from "@/lib/prisma";
 
 const confirmation = z
   .object({
-    password: z.string().min(1).max(128),
+    password: existingPassword,
     confirm: z.literal("DELETE"),
   })
   .strict();

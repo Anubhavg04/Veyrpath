@@ -195,23 +195,12 @@ export async function review({
       v.pause();
     });
     await go("/auth/register");
-    const auth = async () => {
-      await p.fill("#email", "review@example.test");
-      await p.fill("#password", "fictional-browser-password");
-      await p.press("#password", "Enter");
-    };
-    await auth();
-    await p.getByText("Verify account locally").click();
-    await p.waitForURL("**/auth/reset**");
-    await p
-      .getByText("Use at least 12 characters to secure your account.")
-      .waitFor();
-    await p.waitForTimeout(1500);
-    await p.fill("#password", "fictional-browser-password");
+    await p.fill("#email", "review@example.test");
+    await p.press("#email", "Enter");
+    await p.getByText("Use local code").click();
+    await p.fill("#password", "Fictional-browser-password9");
     await p.press("#password", "Enter");
-    await p.waitForURL("**/auth/login");
-    await p.waitForTimeout(600);
-    await auth();
+    await p.getByText("Set up my workspace").click();
     await p.waitForURL("**/today");
     await p.locator(".guide").waitFor();
     await capture("welcome");
@@ -309,7 +298,7 @@ export async function review({
     await p.context().clearCookies();
     await go("/auth/login");
     await p.fill("#email", "first@example.test");
-    await p.fill("#password", "fixture-password-for-tests");
+    await p.fill("#password", "Fixture-password-for-tests9");
     await p.press("#password", "Enter");
     await p.waitForURL("**/today");
     await p.waitForTimeout(1600);

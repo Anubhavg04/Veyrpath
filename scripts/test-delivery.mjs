@@ -1,149 +1,199 @@
-// Isolated production email integration test. All imports that can use a network are replaced.
-import { strict as assert } from "node:assert";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
+import { createRequire } from "node:module";
 import ts from "typescript";
-import { z } from "zod";
-
-const config = parseEnv(
-  readFileSync("docs/vercel-production.env.example", "utf8"),
-);
 const env = {
-  ...config,
+  ...parseEnv(readFileSync("docs/vercel-production.env.example", "utf8")),
   NODE_ENV: "production",
+  VEYRPATH_OTP_SECRET: randomBytes(32).toString("hex"),
   RESEND_API_KEY: "synthetic-only",
 };
-const jobs = [],
-  mail = [],
-  resets = [];
-const digest = (v) => createHash("sha256").update(v).digest("hex");
-const database = {
-  user: {
-    findUnique: async () => ({ id: "fictional", emailVerifiedAt: null }),
-  },
-  $transaction: async (fn) =>
-    fn({
-      $queryRaw: async () => [],
-      passwordReset: {
-        deleteMany: async () => {},
-        create: async ({ data }) => resets.push(data),
-      },
-    }),
-};
-const modules = {
-  "next/server": { after: (fn) => jobs.push(fn) },
-  zod: { z },
-  "@/lib/prisma": { database },
-  "@/lib/security/auth": {
-    trustedOrigin: () => env.JOBPILOT_ORIGIN,
-    emailSchema: z.string(),
-    passwordSchema: z.string(),
-    randomToken: () => randomBytes(32).toString("base64url"),
-    digest,
-  },
-  "@/lib/product/telemetry": {},
-  "@/lib/product/events": {},
-  "@/lib/security/input": {},
-};
-function load(file, extra, imports, globals) {
-  const js = ts.transpileModule(readFileSync(file, "utf8") + extra, {
-    fileName: file,
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      jsx: ts.JsxEmit.ReactJSX,
-    },
-  }).outputText;
-  const out = {};
-  new Function("exports", "require", ...Object.keys(globals), js)(
-    out,
-    (n) => {
-      assert(Object.hasOwn(imports, n));
-      return imports[n];
-    },
-    ...Object.values(globals),
+let call;
+function load(file, mock) {
+  const mod = {};
+  const path = new URL("../src/lib/security/" + file + ".ts", import.meta.url);
+  const code = ts.transpile(readFileSync(path, "utf8"), {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+    esModuleInterop: true,
+  });
+  new Function("exports", "require", "process", "fetch", code)(
+    mod,
+    createRequire(path),
+    { env },
+    mock,
   );
-  return out;
+  return mod;
 }
-const route = load(
-  "src/app/api/account/[action]/route.ts",
-  "\nexport {accountDelivery,deliver}",
-  modules,
-  {
-    process: { env },
-    fetch: async (url, opts) => {
-      mail.push({ url, opts });
-      return { ok: true };
-    },
-  },
-);
-for (const verify of [true, false]) {
-  const delivery = route.accountDelivery({});
-  assert(delivery.resend && !delivery.local);
-  route.deliver("candidate@example.invalid", delivery, verify);
-  await jobs.shift()();
-  const { url, opts } = mail.at(-1),
-    payload = JSON.parse(opts.body);
+const { sendCode } = load("account-email", async (url, opts) => {
+  call = { url, opts };
+  return { ok: true };
+});
+const args = [
+  "fixture@example.invalid",
+  env.JOBPILOT_ORIGIN,
+  "verify",
+  "012345",
+];
+for (const purpose of ["verify", "recover"]) {
+  args[2] = purpose;
+  await sendCode(...args);
+  const { url, opts } = call;
+  const payload = JSON.parse(opts.body);
   assert.equal(url, "https://api.resend.com/emails");
   assert.equal(opts.redirect, "error");
-  assert.equal(payload.from, config.VEYRPATH_EMAIL_FROM);
-  assert.equal(payload.subject.startsWith("Verify"), verify);
-  assert(!payload.text.includes(env.RESEND_API_KEY));
-  const link = new URL(payload.text.split("\n").at(-1));
-  assert.equal(link.origin, env.JOBPILOT_ORIGIN);
-  assert.equal(link.pathname, "/auth/reset");
-  assert.equal(link.search, "");
-  const token = new URLSearchParams(link.hash.slice(1)).get("token");
-  assert.equal(digest(token), resets.at(-1).tokenHash);
-  assert.equal(opts.headers["Idempotency-Key"], digest(link.href));
-  let clean = false,
-    submitted = false;
-  const jsx = (type, props) => ({ type, props });
-  const window = {
-    location: link,
-    history: {
-      replaceState: (_state, _title, path) => {
-        clean = path === "/auth/reset";
-      },
-    },
-  };
-  const { AccountForm } = load(
-    "src/components/account-form.tsx",
-    "",
-    {
-      "react/jsx-runtime": { jsx, jsxs: jsx },
-      react: {
-        useState: (v) => [v, () => {}],
-        useRef: (v) => ({ current: v }),
-        useEffect: (fn) => fn(),
-      },
-      "next/navigation": { useRouter: () => ({ replace() {} }) },
-      "next/link": {},
-      "@/components/ui/button": {},
-      "@/components/ui/input": {},
-      "@/components/ui/label": {},
-    },
-    {
-      window,
-      FormData: class extends Map {},
-      fetch: async (target, opts) => {
-        submitted =
-          target === "/api/account/reset" &&
-          JSON.parse(opts.body).token === token;
-        return { ok: true, json: async () => ({}) };
-      },
-    },
-  );
-  const form = AccountForm({ mode: "reset" }).props.children.find(
-    (node) => node?.type === "form",
-  );
-  await form.props.onSubmit({ preventDefault() {} });
-  assert(clean && submitted);
+  assert.equal(payload.from, "Veyrpath <noreply@mail.veyrpath.site>");
+  assert.equal(payload.subject.startsWith("Verify"), purpose === "verify");
+  assert.match(opts.headers["Idempotency-Key"], /^[a-f0-9-]{36}$/);
+  const target =
+    env.JOBPILOT_ORIGIN +
+    (purpose === "verify" ? "/auth/verify" : "/auth/reset");
+  for (const body of [payload.text, payload.html]) {
+    assert.match(body, /012345/);
+    assert.match(body, /10 minutes/);
+    assert.ok(!body.includes(env.RESEND_API_KEY));
+    assert.deepEqual(body.match(/https:[^\s"]+/g), [target]);
+  }
+  assert.ok(payload.attachments[0].content.length > 100);
+  assert.match(payload.html, /prefers-color-scheme/);
 }
-assert.notEqual(resets[0].tokenHash, resets[1].tokenHash);
+await assert.rejects(
+  load("account-email", async () => ({ ok: false })).sendCode(...args),
+);
 env.RESEND_API_KEY = "";
-assert.equal(route.accountDelivery({}), null);
+await assert.rejects(sendCode(...args));
+for (const failure of [
+  async () => ({ status: 200, text: async () => "invalid" }),
+  async () => {
+    throw Error();
+  },
+]) {
+  assert.equal(
+    await load("screen", failure).screen("Synthetic-8-test"),
+    "unavailable",
+  );
+}
 console.log(
-  "Mocked verification and recovery, fragment removal, form submission and missing-key rejection passed.",
+  "Mocked Resend, link privacy, expiration, fallback, sender, failure and screening checks passed.",
+);
+
+// Run the real production handler against an in-memory delivery queue.
+env.RESEND_API_KEY = "synthetic-only";
+const req = createRequire(import.meta.url);
+const { z } = req("zod");
+const { createHash } = req("node:crypto");
+const digest = (v) => createHash("sha256").update(v).digest("hex");
+const jobs = [];
+let verified = false,
+  saved,
+  sends = 0;
+const tx = {
+  user: { createMany: async () => {} },
+  $queryRaw: async () => [
+    { id: "fictional", emailVerifiedAt: verified ? new Date() : null },
+  ],
+  passwordReset: {
+    findFirst: async () => null,
+    deleteMany: async () => {},
+    create: async ({ data }) => {
+      saved = data;
+    },
+  },
+};
+const mocks = {
+  "next/server": { after: (job) => jobs.push(job) },
+  "@/lib/security/otp": load("otp"),
+  "@/lib/security/input": { readJson: async () => ({ email: args[0] }) },
+  "@/lib/security/auth": {
+    existingPassword: z.string(),
+    emailSchema: z.string(),
+    consumeLimit: async () => true,
+    allowedOrigin: () => true,
+    trustedOrigin: () => env.JOBPILOT_ORIGIN,
+    digest,
+    privateJson: (body, status) => Response.json(body, { status }),
+  },
+  "@/lib/security/account-email": {
+    sendCode: async (...data) => {
+      sends++;
+      await sendCode(...data);
+    },
+  },
+  "@/lib/password-policy": { validPassword: () => true },
+  "@/lib/security/screen": {},
+  "@/lib/product/telemetry": {},
+  "@/lib/product/events": {},
+  "@/lib/prisma": { database: { $transaction: (fn) => fn(tx) } },
+};
+const route = {};
+const source = readFileSync("src/app/api/account/[action]/route.ts", "utf8");
+new Function(
+  "exports",
+  "require",
+  "process",
+  ts.transpile(source, {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  }),
+)(route, (id) => mocks[id] ?? req(id), { env });
+const request = (action) =>
+  route.POST({}, { params: Promise.resolve({ action }) });
+for (const action of ["register", "recover"]) {
+  for (verified of [false, true]) {
+    const before = sends;
+    const response = await request(action);
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), { success: true });
+    assert.equal(sends, before);
+    await jobs.shift()();
+    const eligible = verified === (action === "recover");
+    assert.equal(sends, before + Number(eligible));
+    if (eligible) {
+      const body = JSON.parse(call.opts.body);
+      const code = body.text.match(/\b\d{6}\b/)[0];
+      const { otpKey, checkChallenge } = mocks["@/lib/security/otp"];
+      const purpose = verified ? "recover" : "verify";
+      const check = (key, id, p) =>
+        checkChallenge(key, id, p, saved.tokenHash, code)?.valid;
+      assert.ok(check(otpKey(), "fictional", purpose));
+      assert.ok(!check(Buffer.alloc(32), "fictional", purpose));
+      assert.ok(!check(otpKey(), "other", purpose));
+      assert.ok(!check(otpKey(), "fictional", verified ? "verify" : "recover"));
+      assert.ok(
+        saved.expiresAt - Date.now() > 590000 &&
+          saved.expiresAt - Date.now() <= 600000,
+      );
+    }
+  }
+}
+env.RESEND_API_KEY = "";
+assert.equal((await request("register")).status, 503);
+console.log(
+  "Generic production responses, purpose-bound digests, eligibility and deferred delivery passed.",
+);
+
+env.VERCEL = "1";
+const { clientIP } = mocks["@/lib/security/otp"];
+assert.equal(
+  clientIP({ headers: new Headers({ "x-forwarded-for": "203.0.113.9" }) }),
+  null,
+);
+assert.equal(
+  clientIP({
+    headers: new Headers({
+      "x-forwarded-for": "203.0.113.9",
+      "x-vercel-forwarded-for": "192.0.2.1",
+    }),
+  }),
+  "192.0.2.1",
+);
+assert.equal(
+  clientIP({
+    headers: new Headers({
+      "x-vercel-forwarded-for": "192.0.2.1, 203.0.113.4",
+    }),
+  }),
+  null,
 );

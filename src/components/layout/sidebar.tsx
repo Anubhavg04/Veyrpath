@@ -229,7 +229,15 @@ export function Shell({ children }: { children: ReactNode }) {
       <a className="skip" href="#content">
         Skip to content
       </a>
-      {path === "/" || path === "/demo" || auth ? (
+      {auth ? (
+        <div className="vp-auth">
+          <header>
+            <Brand />
+            {theme}
+          </header>
+          <main id="content">{children}</main>
+        </div>
+      ) : path === "/" || path === "/demo" ? (
         <div className="public">
           <header className="mast wrap">
             <Brand />
@@ -248,12 +256,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Drawer landing />
             </div>
           </header>
-          <div
-            id="content"
-            className={
-              auth ? "auth-stage" : path === "/demo" ? "demo-stage" : ""
-            }
-          >
+          <div id="content" className={path === "/demo" ? "demo-stage" : ""}>
             {children}
           </div>
         </div>

@@ -41,7 +41,7 @@ export async function checkFixes({ p, admin, user, application, go, root }) {
     await p.locator(".mast .signin").click();
     await p.waitForURL("**/auth/login");
     await p.fill("#email", "first@example.test");
-    await p.fill("#password", "fixture-password-for-tests");
+    await p.fill("#password", "Fixture-password-for-tests9");
     await p.press("#password", "Enter");
     await p.waitForURL("**/today");
     await p.locator(".desk-welcome").waitFor();
